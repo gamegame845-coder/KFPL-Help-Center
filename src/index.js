@@ -274,30 +274,48 @@ function getModalTextValue(fields, customId) {
   }
 }
 
+function getFirstModalTextValue(fields, customIds) {
+  for (const customId of customIds) {
+    const value = getModalTextValue(fields, customId);
+    if (value) return value;
+  }
+
+  return "";
+}
+
 function reportFormFields(fields, text) {
   return [
     {
       key: "reporter_discord_id",
       label: text.report.reporterDiscordId,
-      value: getModalTextValue(fields, "reporter_discord_id"),
+      value: getFirstModalTextValue(fields, [
+        "report_reporter_discord_id_v2",
+        "reporter_discord_id",
+      ]),
       inline: true,
     },
     {
       key: "reported_discord_id",
       label: text.report.reportedDiscordId,
-      value: getModalTextValue(fields, "reported_discord_id"),
+      value: getFirstModalTextValue(fields, [
+        "report_reported_discord_id_v2",
+        "reported_discord_id",
+      ]),
       inline: true,
     },
     {
       key: "situation",
       label: text.report.situation,
-      value: getModalTextValue(fields, "situation"),
+      value: getFirstModalTextValue(fields, ["report_situation_v2", "situation"]),
       inline: false,
     },
     {
       key: "disciplinary_action",
       label: text.report.disciplinaryAction,
-      value: getModalTextValue(fields, "disciplinary_action"),
+      value: getFirstModalTextValue(fields, [
+        "report_disciplinary_action_v2",
+        "disciplinary_action",
+      ]),
       inline: false,
     },
   ];
@@ -1014,33 +1032,33 @@ async function showTicketCreateModal(interaction, field, language) {
   const normalizedLanguage = normalizeLanguage(language);
   const text = languageText(normalizedLanguage);
   const modal = new ModalBuilder()
-    .setCustomId(`ticket:create:${field.id}:${normalizedLanguage}`)
+    .setCustomId(`ticket:create:v2:${field.id}:${normalizedLanguage}`)
     .setTitle(field.name);
 
   if (isReportField(field)) {
     const reporterInput = new TextInputBuilder()
-      .setCustomId("reporter_discord_id")
+      .setCustomId("report_reporter_discord_id_v2")
       .setLabel(text.report.reporterDiscordId)
       .setStyle(TextInputStyle.Short)
       .setMaxLength(100)
       .setRequired(true);
 
     const reportedInput = new TextInputBuilder()
-      .setCustomId("reported_discord_id")
+      .setCustomId("report_reported_discord_id_v2")
       .setLabel(text.report.reportedDiscordId)
       .setStyle(TextInputStyle.Short)
       .setMaxLength(100)
       .setRequired(true);
 
     const situationInput = new TextInputBuilder()
-      .setCustomId("situation")
+      .setCustomId("report_situation_v2")
       .setLabel(text.report.situation)
       .setStyle(TextInputStyle.Paragraph)
       .setMaxLength(1000)
       .setRequired(true);
 
     const disciplinaryActionInput = new TextInputBuilder()
-      .setCustomId("disciplinary_action")
+      .setCustomId("report_disciplinary_action_v2")
       .setLabel(text.report.disciplinaryAction)
       .setStyle(TextInputStyle.Short)
       .setMaxLength(100)
@@ -1058,28 +1076,28 @@ async function showTicketCreateModal(interaction, field, language) {
   }
 
   const nicknameInput = new TextInputBuilder()
-    .setCustomId("discord_nickname")
+    .setCustomId("common_discord_nickname_v2")
     .setLabel(text.nicknameLabel)
     .setStyle(TextInputStyle.Short)
     .setMaxLength(80)
     .setRequired(true);
 
   const eaIdInput = new TextInputBuilder()
-    .setCustomId("ea_id")
+    .setCustomId("common_ea_id_v2")
     .setLabel(text.eaIdLabel)
     .setStyle(TextInputStyle.Short)
     .setMaxLength(80)
     .setRequired(true);
 
   const titleInput = new TextInputBuilder()
-    .setCustomId("title")
+    .setCustomId("common_title_v2")
     .setLabel(text.titleLabel)
     .setStyle(TextInputStyle.Short)
     .setMaxLength(100)
     .setRequired(true);
 
   const bodyInput = new TextInputBuilder()
-    .setCustomId("body")
+    .setCustomId("common_body_v2")
     .setLabel(text.bodyLabel)
     .setStyle(TextInputStyle.Paragraph)
     .setMaxLength(1000)
@@ -1159,7 +1177,10 @@ async function handleFormLanguageSelected(interaction, fieldId, language) {
 }
 
 async function handleTicketCreate(interaction) {
-  const [, , fieldId, languageValue] = interaction.customId.split(":");
+  const parts = interaction.customId.split(":");
+  const isVersionedModal = parts[2] === "v2";
+  const fieldId = isVersionedModal ? parts[3] : parts[2];
+  const languageValue = isVersionedModal ? parts[4] : parts[3];
   const language = normalizeLanguage(languageValue);
   const context = await ensureConfigured(interaction);
   if (!context) return;
@@ -1196,14 +1217,23 @@ async function handleTicketCreate(interaction) {
   const formFields = reportField ? reportFormFields(interaction.fields, text) : null;
   const title = reportField
     ? field.name
-    : getModalTextValue(interaction.fields, "title") || field.name;
+    : getFirstModalTextValue(interaction.fields, ["common_title_v2", "title"]) ||
+      field.name;
   const discordNickname = reportField
-    ? getModalTextValue(interaction.fields, "reporter_discord_id")
-    : getModalTextValue(interaction.fields, "discord_nickname");
-  const eaId = reportField ? "" : getModalTextValue(interaction.fields, "ea_id");
+    ? getFirstModalTextValue(interaction.fields, [
+        "report_reporter_discord_id_v2",
+        "reporter_discord_id",
+      ])
+    : getFirstModalTextValue(interaction.fields, [
+        "common_discord_nickname_v2",
+        "discord_nickname",
+      ]);
+  const eaId = reportField
+    ? ""
+    : getFirstModalTextValue(interaction.fields, ["common_ea_id_v2", "ea_id"]);
   const body = reportField
-    ? getModalTextValue(interaction.fields, "situation")
-    : getModalTextValue(interaction.fields, "body");
+    ? getFirstModalTextValue(interaction.fields, ["report_situation_v2", "situation"])
+    : getFirstModalTextValue(interaction.fields, ["common_body_v2", "body"]);
   const languageSwitchEnabled = canChooseMultilingualForm(interaction.member, guildState.config);
 
   const number = storage.update((state) => {
