@@ -109,7 +109,7 @@ npm start
 
 ```text
 디스코드 닉네임
-EA ID (해당 시)
+EA ID
 문의 제목
 문의 내용
 ```
@@ -124,7 +124,7 @@ EA ID (해당 시)
 
 ```text
 Discord Username
-EA ID (if applicable)
+EA ID
 Inquiry Title
 Inquiry Details
 ```

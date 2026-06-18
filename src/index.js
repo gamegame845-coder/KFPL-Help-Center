@@ -50,7 +50,7 @@ const LANGUAGES = {
     close: "닫기",
     statusPlaceholder: "상태 변경",
     nicknameLabel: "디스코드 닉네임",
-    eaIdLabel: "EA ID (해당 시)",
+    eaIdLabel: "EA ID",
     titleLabel: "문의 제목",
     bodyLabel: "문의 내용",
     bodyTemplate:
@@ -90,7 +90,7 @@ const LANGUAGES = {
     close: "Close",
     statusPlaceholder: "Change Status",
     nicknameLabel: "Discord Username",
-    eaIdLabel: "EA ID (if applicable)",
+    eaIdLabel: "EA ID",
     titleLabel: "Inquiry Title",
     bodyLabel: "Inquiry Details",
     bodyTemplate:
