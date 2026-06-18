@@ -18,21 +18,100 @@ const {
 const { Storage, ensureGuild } = require("./storage");
 
 const STATUS = {
-  pending: { label: "대기중", emoji: "🕐" },
-  in_progress: { label: "처리중", emoji: "🛠️" },
-  waiting_user: { label: "답변대기", emoji: "💬" },
-  resolved: { label: "해결됨", emoji: "✅" },
-  closed: { label: "닫힘", emoji: "🔒" },
+  pending: { labels: { ko: "대기중", en: "Pending" }, emoji: "🕐" },
+  in_progress: { labels: { ko: "처리중", en: "In Progress" }, emoji: "🛠️" },
+  waiting_user: { labels: { ko: "답변대기", en: "Waiting for User" }, emoji: "💬" },
+  resolved: { labels: { ko: "해결됨", en: "Resolved" }, emoji: "✅" },
+  closed: { labels: { ko: "닫힘", en: "Closed" }, emoji: "🔒" },
 };
 
-const TICKET_BODY_TEMPLATE = [
-  "안녕하세요! KFPL Help Center입니다.",
-  "",
-  "• 디스코드 닉네임 : ",
-  "• EA ID (해당 시) : ",
-  "• 문의 내용 : ",
-  "빠르고 정확한 문제 해결을 위해 아래 양식에 맞춰 내용을 남겨주세요.",
-].join("\n");
+const LANGUAGES = {
+  ko: {
+    name: "한국어",
+    nextName: "English",
+    ticketTitle: "문의",
+    category: "분야",
+    status: "상태",
+    requester: "문의자",
+    assignee: "담당자",
+    unassigned: "미배정",
+    priority: "우선순위",
+    normalPriority: "일반",
+    createdAt: "생성 시각",
+    closedAt: "닫힌 시각",
+    ticketBody: "문의 내용",
+    closedTicketTitle: "닫힌 문의",
+    closer: "닫은 사람",
+    unknown: "알 수 없음",
+    claim: "담당하기",
+    close: "닫기",
+    statusPlaceholder: "상태 변경",
+    titleLabel: "문의 제목",
+    bodyLabel: "문의 내용",
+    languageChanged: "티켓 표시 언어를 한국어로 변경했어요.",
+    ticketClaimed: (userId) => `<@${userId}>님이 이 문의를 담당합니다.`,
+    statusChanged: (status) => `상태를 ${status}(으)로 변경했어요.`,
+    intro: (userId, staffRoleId) =>
+      [
+        `<@${userId}>님의 문의가 접수됐어요.`,
+        `운영진: <@&${staffRoleId}>`,
+        "관련 이미지나 추가 자료가 있다면 이 채널에 이어서 올려주세요.",
+      ].join("\n"),
+    received: (channelId) => `문의가 접수됐어요: <#${channelId}>`,
+    template: [
+      "안녕하세요! KFPL Help Center입니다.",
+      "",
+      "• 디스코드 닉네임 : ",
+      "• EA ID (해당 시) : ",
+      "• 문의 내용 : ",
+      "빠르고 정확한 문제 해결을 위해 아래 양식에 맞춰 내용을 남겨주세요.",
+    ].join("\n"),
+  },
+  en: {
+    name: "English",
+    nextName: "한국어",
+    ticketTitle: "Inquiry",
+    category: "Category",
+    status: "Status",
+    requester: "Requester",
+    assignee: "Assignee",
+    unassigned: "Unassigned",
+    priority: "Priority",
+    normalPriority: "Normal",
+    createdAt: "Created At",
+    closedAt: "Closed At",
+    ticketBody: "Inquiry Details",
+    closedTicketTitle: "Closed Inquiry",
+    closer: "Closed By",
+    unknown: "Unknown",
+    claim: "Claim",
+    close: "Close",
+    statusPlaceholder: "Change Status",
+    titleLabel: "Inquiry Title",
+    bodyLabel: "Inquiry Details",
+    languageChanged: "Ticket display language has been changed to English.",
+    ticketClaimed: (userId) => `<@${userId}> is now handling this inquiry.`,
+    statusChanged: (status) => `Status changed to ${status}.`,
+    intro: (userId, staffRoleId) =>
+      [
+        `<@${userId}>, your inquiry has been submitted.`,
+        `Staff: <@&${staffRoleId}>`,
+        "If you have screenshots or additional details, please send them in this channel.",
+      ].join("\n"),
+    received: (channelId) => `Your inquiry has been submitted: <#${channelId}>`,
+    template: [
+      "Hello! This is the KFPL Help Center.",
+      "",
+      "For quick and accurate assistance, please fill out the form below:",
+      "",
+      "• Discord Username : ",
+      "• EA ID (if applicable) : ",
+      "• Inquiry Details : ",
+      "",
+      "Once you leave your message, our staff will review it and respond in order. Thank you for your patience!",
+    ].join("\n"),
+  },
+};
 
 const DATA_FILE = process.env.DATA_FILE || "data/data.json";
 const storage = new Storage(DATA_FILE);
@@ -93,9 +172,32 @@ function formatTimestamp(dateLike) {
   return `<t:${timestamp}:f>`;
 }
 
-function statusText(status) {
+function normalizeLanguage(language) {
+  return language === "en" ? "en" : "ko";
+}
+
+function languageText(language) {
+  return LANGUAGES[normalizeLanguage(language)];
+}
+
+function ticketLanguage(ticket) {
+  return normalizeLanguage(ticket?.language);
+}
+
+function memberHasRole(member, roleId) {
+  if (!member || !roleId) return false;
+  if (member.roles?.cache?.has) return member.roles.cache.has(roleId);
+  if (Array.isArray(member.roles)) return member.roles.includes(roleId);
+  return false;
+}
+
+function canChooseEnglishForm(member, config) {
+  return memberHasRole(member, config.englishRoleId);
+}
+
+function statusText(status, language = "ko") {
   const value = STATUS[status] || STATUS.pending;
-  return `${value.emoji} ${value.label}`;
+  return `${value.emoji} ${value.labels[normalizeLanguage(language)]}`;
 }
 
 function sanitizeChannelName(value) {
@@ -117,11 +219,11 @@ function isManager(member, config) {
   if (isAdmin(member) || member.permissions?.has(PermissionFlagsBits.ManageGuild)) {
     return true;
   }
-  return Boolean(config.managerRoleId && member.roles.cache.has(config.managerRoleId));
+  return memberHasRole(member, config.managerRoleId);
 }
 
 function isStaff(member, config) {
-  return Boolean(member && config.staffRoleId && member.roles.cache.has(config.staffRoleId));
+  return memberHasRole(member, config.staffRoleId);
 }
 
 function canHandleTicket(member, data, ticket) {
@@ -148,34 +250,36 @@ function fieldsAsChoices(data, guildId, focusedValue) {
 function ticketEmbed(data, ticket) {
   const guildState = ensureGuild(data, ticket.guildId);
   const field = guildState.fields[ticket.fieldId];
+  const language = ticketLanguage(ticket);
+  const text = languageText(language);
   const embed = new EmbedBuilder()
     .setColor(ticket.status === "closed" ? 0x6b7280 : 0x2f80ed)
-    .setTitle(`문의 #${ticket.id} · ${ticket.title}`)
+    .setTitle(`${text.ticketTitle} #${ticket.id} · ${ticket.title}`)
     .addFields(
-      { name: "분야", value: field?.name || ticket.fieldId, inline: true },
-      { name: "상태", value: statusText(ticket.status), inline: true },
-      { name: "문의자", value: `<@${ticket.userId}>`, inline: true },
+      { name: text.category, value: field?.name || ticket.fieldId, inline: true },
+      { name: text.status, value: statusText(ticket.status, language), inline: true },
+      { name: text.requester, value: `<@${ticket.userId}>`, inline: true },
       {
-        name: "담당자",
-        value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : "미배정",
+        name: text.assignee,
+        value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : text.unassigned,
         inline: true,
       },
       {
-        name: "우선순위",
-        value: ticket.priority || "일반",
+        name: text.priority,
+        value: ticket.priority || text.normalPriority,
         inline: true,
       },
       {
-        name: "생성 시각",
+        name: text.createdAt,
         value: formatTimestamp(ticket.createdAt),
         inline: true,
       },
-      { name: "문의 내용", value: ticket.body.slice(0, 1024) },
+      { name: text.ticketBody, value: ticket.body.slice(0, 1024) },
     );
 
   if (ticket.closedAt) {
     embed.addFields({
-      name: "닫힌 시각",
+      name: text.closedAt,
       value: formatTimestamp(ticket.closedAt),
       inline: true,
     });
@@ -185,43 +289,58 @@ function ticketEmbed(data, ticket) {
 }
 
 function ticketControls(ticket) {
+  const language = ticketLanguage(ticket);
+  const text = languageText(language);
   const claimButton = new ButtonBuilder()
     .setCustomId(`ticket:claim:${ticket.id}`)
-    .setLabel("담당하기")
+    .setLabel(text.claim)
     .setStyle(ButtonStyle.Primary)
     .setDisabled(Boolean(ticket.claimedBy) || ticket.status === "closed");
 
   const closeButton = new ButtonBuilder()
     .setCustomId(`ticket:close:${ticket.id}`)
-    .setLabel("닫기")
+    .setLabel(text.close)
     .setStyle(ButtonStyle.Danger)
     .setDisabled(ticket.status === "closed");
 
+  const buttonRow = new ActionRowBuilder().addComponents(claimButton, closeButton);
+
+  if (ticket.languageSwitchEnabled) {
+    const nextLanguage = language === "en" ? "ko" : "en";
+    buttonRow.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`ticket:set-language:${ticket.id}:${nextLanguage}`)
+        .setLabel(languageText(nextLanguage).name)
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(ticket.status === "closed"),
+    );
+  }
+
   const statusMenu = new StringSelectMenuBuilder()
     .setCustomId(`ticket:status:${ticket.id}`)
-    .setPlaceholder("상태 변경")
+    .setPlaceholder(text.statusPlaceholder)
     .setDisabled(ticket.status === "closed")
     .addOptions(
       {
-        label: STATUS.pending.label,
+        label: STATUS.pending.labels[language],
         value: "pending",
         emoji: STATUS.pending.emoji,
         default: ticket.status === "pending",
       },
       {
-        label: STATUS.in_progress.label,
+        label: STATUS.in_progress.labels[language],
         value: "in_progress",
         emoji: STATUS.in_progress.emoji,
         default: ticket.status === "in_progress",
       },
       {
-        label: STATUS.waiting_user.label,
+        label: STATUS.waiting_user.labels[language],
         value: "waiting_user",
         emoji: STATUS.waiting_user.emoji,
         default: ticket.status === "waiting_user",
       },
       {
-        label: STATUS.resolved.label,
+        label: STATUS.resolved.labels[language],
         value: "resolved",
         emoji: STATUS.resolved.emoji,
         default: ticket.status === "resolved",
@@ -229,7 +348,7 @@ function ticketControls(ticket) {
     );
 
   return [
-    new ActionRowBuilder().addComponents(claimButton, closeButton),
+    buttonRow,
     new ActionRowBuilder().addComponents(statusMenu),
   ];
 }
@@ -384,6 +503,7 @@ async function handleAutocomplete(interaction) {
 async function handleTicketConfig(interaction) {
   const staffRole = interaction.options.getRole("staff_role");
   const managerRole = interaction.options.getRole("manager_role");
+  const englishRole = interaction.options.getRole("english_role");
   const ticketCategory = interaction.options.getChannel("ticket_category");
   const logChannel = interaction.options.getChannel("log_channel");
   const maxOpen = interaction.options.getInteger("max_open");
@@ -404,6 +524,7 @@ async function handleTicketConfig(interaction) {
     const guildState = ensureGuild(data, interaction.guildId);
     if (staffRole) guildState.config.staffRoleId = staffRole.id;
     if (managerRole) guildState.config.managerRoleId = managerRole.id;
+    if (englishRole) guildState.config.englishRoleId = englishRole.id;
     if (ticketCategory) guildState.config.ticketCategoryId = ticketCategory.id;
     if (logChannel) guildState.config.logChannelId = logChannel.id;
     if (maxOpen) guildState.config.maxOpenTicketsPerUser = maxOpen;
@@ -411,6 +532,7 @@ async function handleTicketConfig(interaction) {
     return {
       staffRole,
       managerRole,
+      englishRole,
       ticketCategory,
       logChannel,
       maxOpen,
@@ -420,6 +542,9 @@ async function handleTicketConfig(interaction) {
   const lines = [];
   if (changed.staffRole) lines.push(`운영진 역할: <@&${changed.staffRole.id}>`);
   if (changed.managerRole) lines.push(`총괄 역할: <@&${changed.managerRole.id}>`);
+  if (changed.englishRole) {
+    lines.push(`영어 양식 선택 역할: <@&${changed.englishRole.id}>`);
+  }
   if (changed.ticketCategory) {
     lines.push(`티켓 카테고리: ${changed.ticketCategory.name}`);
   }
@@ -689,8 +814,10 @@ async function handleTicketList(interaction) {
 
   const lines = tickets.map((ticket) => {
     const field = guildState.fields[ticket.fieldId];
-    const assignee = ticket.claimedBy ? `<@${ticket.claimedBy}>` : "미배정";
-    return `• <#${ticket.channelId}> · ${field?.name || ticket.fieldId} · ${statusText(ticket.status)} · ${assignee}`;
+    const language = ticketLanguage(ticket);
+    const text = languageText(language);
+    const assignee = ticket.claimedBy ? `<@${ticket.claimedBy}>` : text.unassigned;
+    return `• <#${ticket.channelId}> · ${field?.name || ticket.fieldId} · ${statusText(ticket.status, language)} · ${assignee}`;
   });
 
   await interaction.reply({
@@ -745,6 +872,38 @@ async function handlePanelOpen(interaction) {
   });
 }
 
+async function showTicketCreateModal(interaction, field, language) {
+  const normalizedLanguage = normalizeLanguage(language);
+  const text = languageText(normalizedLanguage);
+  const modal = new ModalBuilder()
+    .setCustomId(`ticket:create:${field.id}:${normalizedLanguage}`)
+    .setTitle(
+      normalizedLanguage === "en" ? `${field.name} Inquiry` : `${field.name} 접수`,
+    );
+
+  const titleInput = new TextInputBuilder()
+    .setCustomId("title")
+    .setLabel(text.titleLabel)
+    .setStyle(TextInputStyle.Short)
+    .setMaxLength(100)
+    .setRequired(true);
+
+  const bodyInput = new TextInputBuilder()
+    .setCustomId("body")
+    .setLabel(text.bodyLabel)
+    .setStyle(TextInputStyle.Paragraph)
+    .setMaxLength(1000)
+    .setValue(text.template)
+    .setRequired(true);
+
+  modal.addComponents(
+    new ActionRowBuilder().addComponents(titleInput),
+    new ActionRowBuilder().addComponents(bodyInput),
+  );
+
+  await interaction.showModal(modal);
+}
+
 async function handleFieldSelected(interaction) {
   const fieldId = interaction.values[0];
   const data = storage.read();
@@ -759,35 +918,59 @@ async function handleFieldSelected(interaction) {
     return;
   }
 
-  const modal = new ModalBuilder()
-    .setCustomId(`ticket:create:${field.id}`)
-    .setTitle(`${field.name} 접수`);
+  if (!canChooseEnglishForm(interaction.member, guildState.config)) {
+    await showTicketCreateModal(interaction, field, "ko");
+    return;
+  }
 
-  const titleInput = new TextInputBuilder()
-    .setCustomId("title")
-    .setLabel("문의 제목")
-    .setStyle(TextInputStyle.Short)
-    .setMaxLength(100)
-    .setRequired(true);
-
-  const bodyInput = new TextInputBuilder()
-    .setCustomId("body")
-    .setLabel("문의 내용")
-    .setStyle(TextInputStyle.Paragraph)
-    .setMaxLength(1000)
-    .setValue(TICKET_BODY_TEMPLATE)
-    .setRequired(true);
-
-  modal.addComponents(
-    new ActionRowBuilder().addComponents(titleInput),
-    new ActionRowBuilder().addComponents(bodyInput),
+  const languageRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`ticket:form-language:${field.id}:ko`)
+      .setLabel("한국어")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`ticket:form-language:${field.id}:en`)
+      .setLabel("English")
+      .setStyle(ButtonStyle.Primary),
   );
 
-  await interaction.showModal(modal);
+  await interaction.update({
+    content: "작성 언어를 선택해주세요.\nPlease choose a form language.",
+    components: [languageRow],
+  });
+}
+
+async function handleFormLanguageSelected(interaction, fieldId, language) {
+  const data = storage.read();
+  const guildState = ensureGuild(data, interaction.guildId);
+  const field = resolveField(guildState, fieldId);
+  const normalizedLanguage = normalizeLanguage(language);
+
+  if (!field) {
+    await interaction.reply({
+      content: "선택한 문의 분야를 찾을 수 없어요. 다시 시도해주세요.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (
+    normalizedLanguage === "en" &&
+    !canChooseEnglishForm(interaction.member, guildState.config)
+  ) {
+    await interaction.reply({
+      content: "영어 양식을 선택할 수 있는 역할이 없어요.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  await showTicketCreateModal(interaction, field, normalizedLanguage);
 }
 
 async function handleTicketCreate(interaction) {
-  const fieldId = interaction.customId.split(":")[2];
+  const [, , fieldId, languageValue] = interaction.customId.split(":");
+  const language = normalizeLanguage(languageValue);
   const context = await ensureConfigured(interaction);
   if (!context) return;
   const { data, guildState } = context;
@@ -820,7 +1003,9 @@ async function handleTicketCreate(interaction) {
 
   const title = interaction.fields.getTextInputValue("title").trim();
   const body = interaction.fields.getTextInputValue("body").trim();
-  const priority = "일반";
+  const text = languageText(language);
+  const priority = text.normalPriority;
+  const languageSwitchEnabled = canChooseEnglishForm(interaction.member, guildState.config);
 
   const number = storage.update((state) => {
     const next = state.nextTicketNumber;
@@ -908,15 +1093,15 @@ async function handleTicketCreate(interaction) {
     priority,
     status: "pending",
     claimedBy: null,
+    language,
+    languageSwitchEnabled,
     closedBy: null,
     createdAt: new Date().toISOString(),
     closedAt: null,
   };
 
   const intro = [
-    `<@${interaction.user.id}>님의 문의가 접수됐어요.`,
-    `운영진: <@&${guildState.config.staffRoleId}>`,
-    "관련 이미지나 추가 자료가 있다면 이 채널에 이어서 올려주세요.",
+    text.intro(interaction.user.id, guildState.config.staffRoleId),
   ].join("\n");
 
   const message = await channel.send({
@@ -932,7 +1117,7 @@ async function handleTicketCreate(interaction) {
   });
 
   await interaction.editReply({
-    content: `문의가 접수됐어요: <#${channel.id}>`,
+    content: text.received(channel.id),
   });
 }
 
@@ -980,7 +1165,7 @@ async function handleTicketClaim(interaction, ticketId) {
 
   await refreshTicketMessage(interaction.guild, ticketId);
   await interaction.reply({
-    content: `<@${interaction.user.id}>님이 이 문의를 담당합니다.`,
+    content: languageText(ticketLanguage(ticket)).ticketClaimed(interaction.user.id),
   });
 }
 
@@ -1022,7 +1207,58 @@ async function handleTicketStatus(interaction, ticketId) {
 
   await refreshTicketMessage(interaction.guild, ticketId);
   await interaction.reply({
-    content: `상태를 ${statusText(nextStatus)}(으)로 변경했어요.`,
+    content: languageText(ticketLanguage(ticket)).statusChanged(
+      statusText(nextStatus, ticketLanguage(ticket)),
+    ),
+  });
+}
+
+async function handleTicketLanguageSwitch(interaction, ticketId, language) {
+  const data = storage.read();
+  const ticket = data.tickets[ticketId];
+  const nextLanguage = normalizeLanguage(language);
+
+  if (!ticket) {
+    await interaction.reply({
+      content: "티켓 정보를 찾을 수 없어요.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (ticket.guildId !== interaction.guildId) {
+    await interaction.reply({
+      content: "이 서버의 티켓이 아니에요.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (ticket.userId !== interaction.user.id && !canHandleTicket(interaction.member, data, ticket)) {
+    await interaction.reply({
+      content: "이 티켓의 표시 언어를 변경할 권한이 없어요.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (!ticket.languageSwitchEnabled) {
+    await interaction.reply({
+      content: "이 티켓은 언어 전환이 활성화되어 있지 않아요.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  storage.update((state) => {
+    const target = state.tickets[ticketId];
+    target.language = nextLanguage;
+  });
+
+  await refreshTicketMessage(interaction.guild, ticketId);
+  await interaction.reply({
+    content: languageText(nextLanguage).languageChanged,
+    ephemeral: true,
   });
 }
 
@@ -1106,30 +1342,32 @@ async function sendTicketLog(guild, ticket, transcript) {
   }
 
   const field = guildState.fields[ticket.fieldId];
+  const language = ticketLanguage(ticket);
+  const text = languageText(language);
   const attachment = new AttachmentBuilder(Buffer.from(transcript, "utf8"), {
     name: `ticket-${ticket.id}.txt`,
   });
 
   const embed = new EmbedBuilder()
     .setColor(0x6b7280)
-    .setTitle(`닫힌 문의 #${ticket.id}`)
+    .setTitle(`${text.closedTicketTitle} #${ticket.id}`)
     .addFields(
-      { name: "분야", value: field?.name || ticket.fieldId, inline: true },
-      { name: "문의자", value: `<@${ticket.userId}>`, inline: true },
-      { name: "제목", value: ticket.title.slice(0, 1024), inline: false },
-      { name: "문의 내용", value: ticket.body.slice(0, 1024), inline: false },
+      { name: text.category, value: field?.name || ticket.fieldId, inline: true },
+      { name: text.requester, value: `<@${ticket.userId}>`, inline: true },
+      { name: text.titleLabel, value: ticket.title.slice(0, 1024), inline: false },
+      { name: text.ticketBody, value: ticket.body.slice(0, 1024), inline: false },
       {
-        name: "담당자",
-        value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : "미배정",
+        name: text.assignee,
+        value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : text.unassigned,
         inline: true,
       },
       {
-        name: "닫은 사람",
-        value: ticket.closedBy ? `<@${ticket.closedBy}>` : "알 수 없음",
+        name: text.closer,
+        value: ticket.closedBy ? `<@${ticket.closedBy}>` : text.unknown,
         inline: true,
       },
-      { name: "생성 시각", value: formatTimestamp(ticket.createdAt), inline: true },
-      { name: "닫힌 시각", value: formatTimestamp(ticket.closedAt), inline: true },
+      { name: text.createdAt, value: formatTimestamp(ticket.createdAt), inline: true },
+      { name: text.closedAt, value: formatTimestamp(ticket.closedAt), inline: true },
     );
 
   return logChannel.send({ embeds: [embed], files: [attachment] });
@@ -1246,10 +1484,16 @@ client.on("interactionCreate", async (interaction) => {
     }
 
     if (interaction.isButton()) {
-      const [scope, action, ticketId] = interaction.customId.split(":");
+      const [scope, action, ticketId, value] = interaction.customId.split(":");
       if (scope !== "ticket") return;
 
       if (action === "panel") await handlePanelOpen(interaction);
+      if (action === "form-language") {
+        await handleFormLanguageSelected(interaction, ticketId, value);
+      }
+      if (action === "set-language") {
+        await handleTicketLanguageSwitch(interaction, ticketId, value);
+      }
       if (action === "claim") await handleTicketClaim(interaction, ticketId);
       if (action === "close") await handleTicketClose(interaction, ticketId);
       return;

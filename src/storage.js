@@ -4,6 +4,7 @@ const path = require("node:path");
 const DEFAULT_GUILD_CONFIG = {
   staffRoleId: null,
   managerRoleId: null,
+  englishRoleId: null,
   ticketCategoryId: null,
   logChannelId: null,
   panelChannelId: null,
