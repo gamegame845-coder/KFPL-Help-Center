@@ -24,7 +24,7 @@ const commands = [
     .addRoleOption((option) =>
       option
         .setName("english_role")
-        .setDescription("한국어/영어 작성 양식을 선택할 수 있는 유저 역할")
+        .setDescription("한국어/영어/일본어 작성 양식을 선택할 수 있는 유저 역할")
         .setRequired(false),
     )
     .addChannelOption((option) =>
