@@ -49,10 +49,12 @@ const LANGUAGES = {
     claim: "담당하기",
     close: "닫기",
     statusPlaceholder: "상태 변경",
-    modalTitle: "빠르고 정확한 문제 해결을 위해 아래 양식에 맞춰 내용을 남겨주세요.",
     nicknameLabel: "디스코드 닉네임",
     eaIdLabel: "EA ID (해당 시)",
+    titleLabel: "문의 제목",
     bodyLabel: "문의 내용",
+    bodyTemplate:
+      "안녕하세요! KFPL Help Center입니다. 빠르고 정확한 문제 해결을 위해 아래 양식에 맞춰 내용을 남겨주세요.",
     languageChanged: "티켓 표시 언어를 한국어로 변경했어요.",
     ticketClaimed: (userId) => `<@${userId}>님이 이 문의를 담당합니다.`,
     statusChanged: (status) => `상태를 ${status}(으)로 변경했어요.`,
@@ -87,10 +89,12 @@ const LANGUAGES = {
     claim: "Claim",
     close: "Close",
     statusPlaceholder: "Change Status",
-    modalTitle: "Please fill out the inquiry form.",
     nicknameLabel: "Discord Username",
     eaIdLabel: "EA ID (if applicable)",
+    titleLabel: "Inquiry Title",
     bodyLabel: "Inquiry Details",
+    bodyTemplate:
+      "Hello! This is the KFPL Help Center. For quick and accurate assistance, please fill out the form below:",
     languageChanged: "Ticket display language has been changed to English.",
     ticketClaimed: (userId) => `<@${userId}> is now handling this inquiry.`,
     statusChanged: (status) => `Status changed to ${status}.`,
@@ -886,7 +890,7 @@ async function showTicketCreateModal(interaction, field, language) {
   const text = languageText(normalizedLanguage);
   const modal = new ModalBuilder()
     .setCustomId(`ticket:create:${field.id}:${normalizedLanguage}`)
-    .setTitle(text.modalTitle);
+    .setTitle(field.name);
 
   const nicknameInput = new TextInputBuilder()
     .setCustomId("discord_nickname")
@@ -902,16 +906,25 @@ async function showTicketCreateModal(interaction, field, language) {
     .setMaxLength(80)
     .setRequired(false);
 
+  const titleInput = new TextInputBuilder()
+    .setCustomId("title")
+    .setLabel(text.titleLabel)
+    .setStyle(TextInputStyle.Short)
+    .setMaxLength(100)
+    .setRequired(true);
+
   const bodyInput = new TextInputBuilder()
     .setCustomId("body")
     .setLabel(text.bodyLabel)
     .setStyle(TextInputStyle.Paragraph)
     .setMaxLength(1000)
+    .setValue(text.bodyTemplate)
     .setRequired(true);
 
   modal.addComponents(
     new ActionRowBuilder().addComponents(nicknameInput),
     new ActionRowBuilder().addComponents(eaIdInput),
+    new ActionRowBuilder().addComponents(titleInput),
     new ActionRowBuilder().addComponents(bodyInput),
   );
 
@@ -1015,7 +1028,7 @@ async function handleTicketCreate(interaction) {
 
   await interaction.deferReply({ ephemeral: true });
 
-  const title = field.name;
+  const title = getModalTextValue(interaction.fields, "title") || field.name;
   const discordNickname = getModalTextValue(
     interaction.fields,
     "discord_nickname",
@@ -1385,6 +1398,7 @@ async function sendTicketLog(guild, ticket, transcript) {
         value: ticket.eaId || text.notProvided,
         inline: true,
       },
+      { name: text.titleLabel, value: ticket.title.slice(0, 1024), inline: false },
       { name: text.ticketBody, value: ticket.body.slice(0, 1024), inline: false },
       {
         name: text.assignee,
