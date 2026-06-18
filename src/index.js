@@ -159,6 +159,26 @@ function formatTimestamp(dateLike) {
   return `<t:${timestamp}:f>`;
 }
 
+function formatKstTimestamp(dateLike) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  })
+    .formatToParts(new Date(dateLike))
+    .reduce((acc, part) => {
+      acc[part.type] = part.value;
+      return acc;
+    }, {});
+
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} KST`;
+}
+
 function normalizeLanguage(language) {
   return language === "en" ? "en" : "ko";
 }
@@ -891,7 +911,7 @@ async function showTicketCreateModal(interaction, field, language) {
     .setLabel(text.eaIdLabel)
     .setStyle(TextInputStyle.Short)
     .setMaxLength(80)
-    .setRequired(false);
+    .setRequired(true);
 
   const titleInput = new TextInputBuilder()
     .setCustomId("title")
@@ -1335,7 +1355,7 @@ async function buildTranscript(channel) {
   return collected
     .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
     .map((message) => {
-      const timestamp = new Date(message.createdTimestamp).toISOString();
+      const timestamp = formatKstTimestamp(message.createdTimestamp);
       const author = `${message.author.tag} (${message.author.id})`;
       const content = message.content || "[no text content]";
       const attachments = message.attachments.size
