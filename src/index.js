@@ -54,7 +54,7 @@ const LANGUAGES = {
     titleLabel: "문의 제목",
     bodyLabel: "문의 내용",
     bodyTemplate:
-      "안녕하세요! KFPL Help Center입니다. 빠르고 정확한 문제 해결을 위해 아래 양식에 맞춰 내용을 남겨주세요.",
+      "안녕하세요! KFPL Help Center입니다. 빠르고 정확한 문제 해결을 위해 양식에 맞춰 내용을 남겨주세요.",
     languageChanged: "티켓 표시 언어를 한국어로 변경했어요.",
     ticketClaimed: (userId) => `<@${userId}>님이 이 문의를 담당합니다.`,
     statusChanged: (status) => `상태를 ${status}(으)로 변경했어요.`,
