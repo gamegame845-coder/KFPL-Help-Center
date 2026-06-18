@@ -108,7 +108,7 @@ npm start
 유저는 문의 내용 칸에 양식을 직접 작성하지 않고, 아래 입력칸을 각각 작성합니다.
 
 ```text
-디스코드 닉네임
+디스코드 ID
 EA ID
 문의 제목
 문의 내용
@@ -119,14 +119,14 @@ EA ID
 `/ticket-config english_role:@역할`로 지정된 역할을 가진 유저는 분야 선택 후 한국어/English/日本語 버튼을 볼 수 있습니다. 옵션 이름은 기존 호환을 위해 `english_role`로 유지하지만, 실제로는 외국어 양식 선택 역할로 사용됩니다. English나 日本語를 선택하면 해당 언어 입력칸이 표시되고, 생성된 티켓에도 언어 전환 버튼이 표시됩니다.
 
 ```text
-Discord Username
+Discord ID
 EA ID
 Inquiry Title
 Inquiry Details
 ```
 
 ```text
-Discordニックネーム
+Discord ID
 EA ID
 お問い合わせタイトル
 お問い合わせ内容
