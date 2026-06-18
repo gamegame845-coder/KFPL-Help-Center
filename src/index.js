@@ -51,6 +51,12 @@ const LANGUAGES = {
     eaIdLabel: "EA ID",
     titleLabel: "문의 제목",
     bodyLabel: "문의 내용",
+    report: {
+      reporterDiscordId: "디스코드 ID",
+      reportedDiscordId: "피신고자 디스코드 ID",
+      situation: "상황 설명",
+      disciplinaryAction: "징계 부여 여부 : (예시 : 원합니다. 원하지 않습니다.)",
+    },
     languageChanged: "티켓 표시 언어를 한국어로 변경했어요.",
     ticketClaimed: (userId) => `<@${userId}>님이 이 문의를 담당합니다.`,
     statusChanged: (status) => `상태를 ${status}(으)로 변경했어요.`,
@@ -87,6 +93,12 @@ const LANGUAGES = {
     eaIdLabel: "EA ID",
     titleLabel: "Inquiry Title",
     bodyLabel: "Inquiry Details",
+    report: {
+      reporterDiscordId: "Discord ID",
+      reportedDiscordId: "Reported User Discord ID",
+      situation: "Situation Description",
+      disciplinaryAction: "Disciplinary Action Request (Yes / No)",
+    },
     languageChanged: "Ticket display language has been changed to English.",
     ticketClaimed: (userId) => `<@${userId}> is now handling this inquiry.`,
     statusChanged: (status) => `Status changed to ${status}.`,
@@ -154,6 +166,11 @@ function resolveField(guildState, input) {
   );
 }
 
+function isReportField(field) {
+  const haystack = normalizeFieldText(`${field?.id || ""} ${field?.name || ""}`);
+  return haystack.includes("신고") || haystack.includes("report");
+}
+
 function formatTimestamp(dateLike) {
   const timestamp = Math.floor(new Date(dateLike).getTime() / 1000);
   return `<t:${timestamp}:f>`;
@@ -208,6 +225,50 @@ function getModalTextValue(fields, customId) {
   } catch {
     return "";
   }
+}
+
+function reportFormFields(fields, text) {
+  return [
+    {
+      key: "reporter_discord_id",
+      label: text.report.reporterDiscordId,
+      value: getModalTextValue(fields, "reporter_discord_id"),
+      inline: true,
+    },
+    {
+      key: "reported_discord_id",
+      label: text.report.reportedDiscordId,
+      value: getModalTextValue(fields, "reported_discord_id"),
+      inline: true,
+    },
+    {
+      key: "situation",
+      label: text.report.situation,
+      value: getModalTextValue(fields, "situation"),
+      inline: false,
+    },
+    {
+      key: "disciplinary_action",
+      label: text.report.disciplinaryAction,
+      value: getModalTextValue(fields, "disciplinary_action"),
+      inline: false,
+    },
+  ];
+}
+
+function formFieldLabel(fieldValue, text) {
+  if (fieldValue.key && text.report) {
+    const reportLabels = {
+      reporter_discord_id: text.report.reporterDiscordId,
+      reported_discord_id: text.report.reportedDiscordId,
+      situation: text.report.situation,
+      disciplinary_action: text.report.disciplinaryAction,
+    };
+
+    return reportLabels[fieldValue.key] || fieldValue.label;
+  }
+
+  return fieldValue.label;
 }
 
 function statusText(status, language = "ko") {
@@ -274,16 +335,25 @@ function ticketEmbed(data, ticket) {
       { name: text.category, value: field?.name || ticket.fieldId, inline: true },
       { name: text.status, value: statusText(ticket.status, language), inline: true },
       { name: text.requester, value: `<@${ticket.userId}>`, inline: true },
-      {
-        name: text.discordNickname,
-        value: ticket.discordNickname || text.unknown,
-        inline: true,
-      },
-      {
-        name: text.eaId,
-        value: ticket.eaId || text.notProvided,
-        inline: true,
-      },
+      ...(ticket.formFields?.length
+        ? ticket.formFields.map((fieldValue) => ({
+            name: formFieldLabel(fieldValue, text),
+            value: fieldValue.value?.slice(0, 1024) || text.notProvided,
+            inline: Boolean(fieldValue.inline),
+          }))
+        : [
+            {
+              name: text.discordNickname,
+              value: ticket.discordNickname || text.unknown,
+              inline: true,
+            },
+            {
+              name: text.eaId,
+              value: ticket.eaId || text.notProvided,
+              inline: true,
+            },
+            { name: text.ticketBody, value: ticket.body.slice(0, 1024) },
+          ]),
       {
         name: text.assignee,
         value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : text.unassigned,
@@ -294,7 +364,6 @@ function ticketEmbed(data, ticket) {
         value: formatTimestamp(ticket.createdAt),
         inline: true,
       },
-      { name: text.ticketBody, value: ticket.body.slice(0, 1024) },
     );
 
   if (ticket.closedAt) {
@@ -899,6 +968,46 @@ async function showTicketCreateModal(interaction, field, language) {
     .setCustomId(`ticket:create:${field.id}:${normalizedLanguage}`)
     .setTitle(field.name);
 
+  if (isReportField(field)) {
+    const reporterInput = new TextInputBuilder()
+      .setCustomId("reporter_discord_id")
+      .setLabel(text.report.reporterDiscordId)
+      .setStyle(TextInputStyle.Short)
+      .setMaxLength(100)
+      .setRequired(true);
+
+    const reportedInput = new TextInputBuilder()
+      .setCustomId("reported_discord_id")
+      .setLabel(text.report.reportedDiscordId)
+      .setStyle(TextInputStyle.Short)
+      .setMaxLength(100)
+      .setRequired(true);
+
+    const situationInput = new TextInputBuilder()
+      .setCustomId("situation")
+      .setLabel(text.report.situation)
+      .setStyle(TextInputStyle.Paragraph)
+      .setMaxLength(1000)
+      .setRequired(true);
+
+    const disciplinaryActionInput = new TextInputBuilder()
+      .setCustomId("disciplinary_action")
+      .setLabel(text.report.disciplinaryAction)
+      .setStyle(TextInputStyle.Short)
+      .setMaxLength(100)
+      .setRequired(true);
+
+    modal.addComponents(
+      new ActionRowBuilder().addComponents(reporterInput),
+      new ActionRowBuilder().addComponents(reportedInput),
+      new ActionRowBuilder().addComponents(situationInput),
+      new ActionRowBuilder().addComponents(disciplinaryActionInput),
+    );
+
+    await interaction.showModal(modal);
+    return;
+  }
+
   const nicknameInput = new TextInputBuilder()
     .setCustomId("discord_nickname")
     .setLabel(text.nicknameLabel)
@@ -1034,14 +1143,19 @@ async function handleTicketCreate(interaction) {
 
   await interaction.deferReply({ ephemeral: true });
 
-  const title = getModalTextValue(interaction.fields, "title") || field.name;
-  const discordNickname = getModalTextValue(
-    interaction.fields,
-    "discord_nickname",
-  );
-  const eaId = getModalTextValue(interaction.fields, "ea_id");
-  const body = getModalTextValue(interaction.fields, "body");
   const text = languageText(language);
+  const reportField = isReportField(field);
+  const formFields = reportField ? reportFormFields(interaction.fields, text) : null;
+  const title = reportField
+    ? field.name
+    : getModalTextValue(interaction.fields, "title") || field.name;
+  const discordNickname = reportField
+    ? getModalTextValue(interaction.fields, "reporter_discord_id")
+    : getModalTextValue(interaction.fields, "discord_nickname");
+  const eaId = reportField ? "" : getModalTextValue(interaction.fields, "ea_id");
+  const body = reportField
+    ? getModalTextValue(interaction.fields, "situation")
+    : getModalTextValue(interaction.fields, "body");
   const languageSwitchEnabled = canChooseEnglishForm(interaction.member, guildState.config);
 
   const number = storage.update((state) => {
@@ -1129,6 +1243,8 @@ async function handleTicketCreate(interaction) {
     discordNickname,
     eaId,
     body,
+    formType: reportField ? "report" : "common",
+    formFields,
     status: "pending",
     claimedBy: null,
     language,
@@ -1392,18 +1508,26 @@ async function sendTicketLog(guild, ticket, transcript) {
     .addFields(
       { name: text.category, value: field?.name || ticket.fieldId, inline: true },
       { name: text.requester, value: `<@${ticket.userId}>`, inline: true },
-      {
-        name: text.discordNickname,
-        value: ticket.discordNickname || text.unknown,
-        inline: true,
-      },
-      {
-        name: text.eaId,
-        value: ticket.eaId || text.notProvided,
-        inline: true,
-      },
-      { name: text.titleLabel, value: ticket.title.slice(0, 1024), inline: false },
-      { name: text.ticketBody, value: ticket.body.slice(0, 1024), inline: false },
+      ...(ticket.formFields?.length
+        ? ticket.formFields.map((fieldValue) => ({
+            name: formFieldLabel(fieldValue, text),
+            value: fieldValue.value?.slice(0, 1024) || text.notProvided,
+            inline: Boolean(fieldValue.inline),
+          }))
+        : [
+            {
+              name: text.discordNickname,
+              value: ticket.discordNickname || text.unknown,
+              inline: true,
+            },
+            {
+              name: text.eaId,
+              value: ticket.eaId || text.notProvided,
+              inline: true,
+            },
+            { name: text.titleLabel, value: ticket.title.slice(0, 1024), inline: false },
+            { name: text.ticketBody, value: ticket.body.slice(0, 1024), inline: false },
+          ]),
       {
         name: text.assignee,
         value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : text.unassigned,
