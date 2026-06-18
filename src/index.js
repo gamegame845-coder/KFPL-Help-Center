@@ -35,8 +35,6 @@ const LANGUAGES = {
     requester: "문의자",
     assignee: "담당자",
     unassigned: "미배정",
-    priority: "우선순위",
-    normalPriority: "일반",
     createdAt: "생성 시각",
     closedAt: "닫힌 시각",
     ticketBody: "문의 내용",
@@ -73,8 +71,6 @@ const LANGUAGES = {
     requester: "Requester",
     assignee: "Assignee",
     unassigned: "Unassigned",
-    priority: "Priority",
-    normalPriority: "Normal",
     createdAt: "Created At",
     closedAt: "Closed At",
     ticketBody: "Inquiry Details",
@@ -271,11 +267,6 @@ function ticketEmbed(data, ticket) {
       {
         name: text.assignee,
         value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : text.unassigned,
-        inline: true,
-      },
-      {
-        name: text.priority,
-        value: ticket.priority || text.normalPriority,
         inline: true,
       },
       {
@@ -1031,7 +1022,6 @@ async function handleTicketCreate(interaction) {
   const eaId = getModalTextValue(interaction.fields, "ea_id");
   const body = getModalTextValue(interaction.fields, "body");
   const text = languageText(language);
-  const priority = text.normalPriority;
   const languageSwitchEnabled = canChooseEnglishForm(interaction.member, guildState.config);
 
   const number = storage.update((state) => {
@@ -1119,7 +1109,6 @@ async function handleTicketCreate(interaction) {
     discordNickname,
     eaId,
     body,
-    priority,
     status: "pending",
     claimedBy: null,
     language,
