@@ -68,10 +68,9 @@ const LANGUAGES = {
     languageChanged: "티켓 표시 언어를 한국어로 변경했어요.",
     ticketClaimed: (userId) => `<@${userId}>님이 이 문의를 담당합니다.`,
     statusChanged: (status) => `상태를 ${status}(으)로 변경했어요.`,
-    intro: (userId, staffRoleId) =>
+    intro: (userId) =>
       [
         `<@${userId}>님의 문의가 접수됐어요.`,
-        `운영진: <@&${staffRoleId}>`,
         "관련 이미지나 추가 자료가 있다면 이 채널에 이어서 올려주세요.",
       ].join("\n"),
     received: (channelId) => `문의가 접수됐어요: <#${channelId}>`,
@@ -110,10 +109,9 @@ const LANGUAGES = {
     languageChanged: "Ticket display language has been changed to English.",
     ticketClaimed: (userId) => `<@${userId}> is now handling this inquiry.`,
     statusChanged: (status) => `Status changed to ${status}.`,
-    intro: (userId, staffRoleId) =>
+    intro: (userId) =>
       [
         `<@${userId}>, your inquiry has been submitted.`,
-        `Staff: <@&${staffRoleId}>`,
         "If you have screenshots or additional details, please send them in this channel.",
       ].join("\n"),
     received: (channelId) => `Your inquiry has been submitted: <#${channelId}>`,
@@ -152,10 +150,9 @@ const LANGUAGES = {
     languageChanged: "チケットの表示言語を日本語に変更しました。",
     ticketClaimed: (userId) => `<@${userId}> がこのお問い合わせを担当します。`,
     statusChanged: (status) => `ステータスを${status}に変更しました。`,
-    intro: (userId, staffRoleId) =>
+    intro: (userId) =>
       [
         `<@${userId}>さんのお問い合わせを受け付けました。`,
-        `スタッフ: <@&${staffRoleId}>`,
         "関連画像や追加情報があれば、このチャンネルに送信してください。",
       ].join("\n"),
     received: (channelId) => `お問い合わせを受け付けました: <#${channelId}>`,
@@ -1305,14 +1302,17 @@ async function handleTicketCreate(interaction) {
     closedAt: null,
   };
 
-  const intro = [
-    text.intro(interaction.user.id, guildState.config.staffRoleId),
-  ].join("\n");
+  const intro = text.intro(interaction.user.id);
 
   const message = await channel.send({
     content: intro,
     embeds: [ticketEmbed(data, ticket)],
     components: ticketControls(ticket),
+    allowedMentions: {
+      parse: [],
+      users: [interaction.user.id],
+      roles: [],
+    },
   });
 
   ticket.controlMessageId = message.id;
