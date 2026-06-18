@@ -103,31 +103,28 @@ npm start
 → 로그 채널에 transcript 파일 첨부
 ```
 
-## 문의 작성 양식
+## 문의 작성 방식
 
-문의 내용 입력칸에는 아래 양식이 기본으로 채워집니다.
+문의 창 상단에는 아래 안내 문구가 표시됩니다.
 
 ```text
-안녕하세요! KFPL Help Center입니다.
-
-• 디스코드 닉네임 : 
-• EA ID (해당 시) : 
-• 문의 내용 : 
 빠르고 정확한 문제 해결을 위해 아래 양식에 맞춰 내용을 남겨주세요.
 ```
 
-`/ticket-config english_role:@역할`로 지정된 역할을 가진 유저는 분야 선택 후 한국어/English 버튼을 볼 수 있습니다. English를 선택하면 아래 양식이 기본으로 채워지고, 생성된 티켓에도 언어 전환 버튼이 표시됩니다.
+유저는 문의 내용 칸에 양식을 직접 작성하지 않고, 아래 입력칸을 각각 작성합니다.
 
 ```text
-Hello! This is the KFPL Help Center.
+디스코드 닉네임
+EA ID (해당 시)
+문의 내용
+```
 
-For quick and accurate assistance, please fill out the form below:
+`/ticket-config english_role:@역할`로 지정된 역할을 가진 유저는 분야 선택 후 한국어/English 버튼을 볼 수 있습니다. English를 선택하면 아래 입력칸이 표시되고, 생성된 티켓에도 언어 전환 버튼이 표시됩니다.
 
-• Discord Username : 
-• EA ID (if applicable) : 
-• Inquiry Details : 
-
-Once you leave your message, our staff will review it and respond in order. Thank you for your patience!
+```text
+Discord Username
+EA ID (if applicable)
+Inquiry Details
 ```
 
 ## 로그 보존

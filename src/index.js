@@ -40,13 +40,18 @@ const LANGUAGES = {
     createdAt: "생성 시각",
     closedAt: "닫힌 시각",
     ticketBody: "문의 내용",
+    discordNickname: "디스코드 닉네임",
+    eaId: "EA ID",
+    notProvided: "미기재",
     closedTicketTitle: "닫힌 문의",
     closer: "닫은 사람",
     unknown: "알 수 없음",
     claim: "담당하기",
     close: "닫기",
     statusPlaceholder: "상태 변경",
-    titleLabel: "문의 제목",
+    modalTitle: "빠르고 정확한 문제 해결을 위해 아래 양식에 맞춰 내용을 남겨주세요.",
+    nicknameLabel: "디스코드 닉네임",
+    eaIdLabel: "EA ID (해당 시)",
     bodyLabel: "문의 내용",
     languageChanged: "티켓 표시 언어를 한국어로 변경했어요.",
     ticketClaimed: (userId) => `<@${userId}>님이 이 문의를 담당합니다.`,
@@ -58,14 +63,6 @@ const LANGUAGES = {
         "관련 이미지나 추가 자료가 있다면 이 채널에 이어서 올려주세요.",
       ].join("\n"),
     received: (channelId) => `문의가 접수됐어요: <#${channelId}>`,
-    template: [
-      "안녕하세요! KFPL Help Center입니다.",
-      "",
-      "• 디스코드 닉네임 : ",
-      "• EA ID (해당 시) : ",
-      "• 문의 내용 : ",
-      "빠르고 정확한 문제 해결을 위해 아래 양식에 맞춰 내용을 남겨주세요.",
-    ].join("\n"),
   },
   en: {
     name: "English",
@@ -81,13 +78,18 @@ const LANGUAGES = {
     createdAt: "Created At",
     closedAt: "Closed At",
     ticketBody: "Inquiry Details",
+    discordNickname: "Discord Username",
+    eaId: "EA ID",
+    notProvided: "Not provided",
     closedTicketTitle: "Closed Inquiry",
     closer: "Closed By",
     unknown: "Unknown",
     claim: "Claim",
     close: "Close",
     statusPlaceholder: "Change Status",
-    titleLabel: "Inquiry Title",
+    modalTitle: "Please fill out the inquiry form.",
+    nicknameLabel: "Discord Username",
+    eaIdLabel: "EA ID (if applicable)",
     bodyLabel: "Inquiry Details",
     languageChanged: "Ticket display language has been changed to English.",
     ticketClaimed: (userId) => `<@${userId}> is now handling this inquiry.`,
@@ -99,17 +101,6 @@ const LANGUAGES = {
         "If you have screenshots or additional details, please send them in this channel.",
       ].join("\n"),
     received: (channelId) => `Your inquiry has been submitted: <#${channelId}>`,
-    template: [
-      "Hello! This is the KFPL Help Center.",
-      "",
-      "For quick and accurate assistance, please fill out the form below:",
-      "",
-      "• Discord Username : ",
-      "• EA ID (if applicable) : ",
-      "• Inquiry Details : ",
-      "",
-      "Once you leave your message, our staff will review it and respond in order. Thank you for your patience!",
-    ].join("\n"),
   },
 };
 
@@ -195,6 +186,14 @@ function canChooseEnglishForm(member, config) {
   return memberHasRole(member, config.englishRoleId);
 }
 
+function getModalTextValue(fields, customId) {
+  try {
+    return fields.getTextInputValue(customId).trim();
+  } catch {
+    return "";
+  }
+}
+
 function statusText(status, language = "ko") {
   const value = STATUS[status] || STATUS.pending;
   return `${value.emoji} ${value.labels[normalizeLanguage(language)]}`;
@@ -259,6 +258,16 @@ function ticketEmbed(data, ticket) {
       { name: text.category, value: field?.name || ticket.fieldId, inline: true },
       { name: text.status, value: statusText(ticket.status, language), inline: true },
       { name: text.requester, value: `<@${ticket.userId}>`, inline: true },
+      {
+        name: text.discordNickname,
+        value: ticket.discordNickname || text.unknown,
+        inline: true,
+      },
+      {
+        name: text.eaId,
+        value: ticket.eaId || text.notProvided,
+        inline: true,
+      },
       {
         name: text.assignee,
         value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : text.unassigned,
@@ -877,27 +886,32 @@ async function showTicketCreateModal(interaction, field, language) {
   const text = languageText(normalizedLanguage);
   const modal = new ModalBuilder()
     .setCustomId(`ticket:create:${field.id}:${normalizedLanguage}`)
-    .setTitle(
-      normalizedLanguage === "en" ? `${field.name} Inquiry` : `${field.name} 접수`,
-    );
+    .setTitle(text.modalTitle);
 
-  const titleInput = new TextInputBuilder()
-    .setCustomId("title")
-    .setLabel(text.titleLabel)
+  const nicknameInput = new TextInputBuilder()
+    .setCustomId("discord_nickname")
+    .setLabel(text.nicknameLabel)
     .setStyle(TextInputStyle.Short)
-    .setMaxLength(100)
+    .setMaxLength(80)
     .setRequired(true);
+
+  const eaIdInput = new TextInputBuilder()
+    .setCustomId("ea_id")
+    .setLabel(text.eaIdLabel)
+    .setStyle(TextInputStyle.Short)
+    .setMaxLength(80)
+    .setRequired(false);
 
   const bodyInput = new TextInputBuilder()
     .setCustomId("body")
     .setLabel(text.bodyLabel)
     .setStyle(TextInputStyle.Paragraph)
     .setMaxLength(1000)
-    .setValue(text.template)
     .setRequired(true);
 
   modal.addComponents(
-    new ActionRowBuilder().addComponents(titleInput),
+    new ActionRowBuilder().addComponents(nicknameInput),
+    new ActionRowBuilder().addComponents(eaIdInput),
     new ActionRowBuilder().addComponents(bodyInput),
   );
 
@@ -1001,8 +1015,13 @@ async function handleTicketCreate(interaction) {
 
   await interaction.deferReply({ ephemeral: true });
 
-  const title = interaction.fields.getTextInputValue("title").trim();
-  const body = interaction.fields.getTextInputValue("body").trim();
+  const title = field.name;
+  const discordNickname = getModalTextValue(
+    interaction.fields,
+    "discord_nickname",
+  );
+  const eaId = getModalTextValue(interaction.fields, "ea_id");
+  const body = getModalTextValue(interaction.fields, "body");
   const text = languageText(language);
   const priority = text.normalPriority;
   const languageSwitchEnabled = canChooseEnglishForm(interaction.member, guildState.config);
@@ -1089,6 +1108,8 @@ async function handleTicketCreate(interaction) {
     userId: interaction.user.id,
     fieldId: field.id,
     title,
+    discordNickname,
+    eaId,
     body,
     priority,
     status: "pending",
@@ -1354,7 +1375,16 @@ async function sendTicketLog(guild, ticket, transcript) {
     .addFields(
       { name: text.category, value: field?.name || ticket.fieldId, inline: true },
       { name: text.requester, value: `<@${ticket.userId}>`, inline: true },
-      { name: text.titleLabel, value: ticket.title.slice(0, 1024), inline: false },
+      {
+        name: text.discordNickname,
+        value: ticket.discordNickname || text.unknown,
+        inline: true,
+      },
+      {
+        name: text.eaId,
+        value: ticket.eaId || text.notProvided,
+        inline: true,
+      },
       { name: text.ticketBody, value: ticket.body.slice(0, 1024), inline: false },
       {
         name: text.assignee,
