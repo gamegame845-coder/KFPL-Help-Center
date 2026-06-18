@@ -25,6 +25,15 @@ const STATUS = {
   closed: { label: "닫힘", emoji: "🔒" },
 };
 
+const TICKET_BODY_TEMPLATE = [
+  "안녕하세요! KFPL Help Center입니다.",
+  "",
+  "• 디스코드 닉네임 : ",
+  "• EA ID (해당 시) : ",
+  "• 문의 내용 : ",
+  "빠르고 정확한 문제 해결을 위해 아래 양식에 맞춰 내용을 남겨주세요.",
+].join("\n");
+
 const DATA_FILE = process.env.DATA_FILE || "data/data.json";
 const storage = new Storage(DATA_FILE);
 
@@ -147,6 +156,11 @@ function ticketEmbed(data, ticket) {
       { name: "상태", value: statusText(ticket.status), inline: true },
       { name: "문의자", value: `<@${ticket.userId}>`, inline: true },
       {
+        name: "담당자",
+        value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : "미배정",
+        inline: true,
+      },
+      {
         name: "우선순위",
         value: ticket.priority || "일반",
         inline: true,
@@ -171,6 +185,12 @@ function ticketEmbed(data, ticket) {
 }
 
 function ticketControls(ticket) {
+  const claimButton = new ButtonBuilder()
+    .setCustomId(`ticket:claim:${ticket.id}`)
+    .setLabel("담당하기")
+    .setStyle(ButtonStyle.Primary)
+    .setDisabled(Boolean(ticket.claimedBy) || ticket.status === "closed");
+
   const closeButton = new ButtonBuilder()
     .setCustomId(`ticket:close:${ticket.id}`)
     .setLabel("닫기")
@@ -209,7 +229,7 @@ function ticketControls(ticket) {
     );
 
   return [
-    new ActionRowBuilder().addComponents(closeButton),
+    new ActionRowBuilder().addComponents(claimButton, closeButton),
     new ActionRowBuilder().addComponents(statusMenu),
   ];
 }
@@ -669,7 +689,8 @@ async function handleTicketList(interaction) {
 
   const lines = tickets.map((ticket) => {
     const field = guildState.fields[ticket.fieldId];
-    return `• <#${ticket.channelId}> · ${field?.name || ticket.fieldId} · ${statusText(ticket.status)}`;
+    const assignee = ticket.claimedBy ? `<@${ticket.claimedBy}>` : "미배정";
+    return `• <#${ticket.channelId}> · ${field?.name || ticket.fieldId} · ${statusText(ticket.status)} · ${assignee}`;
   });
 
   await interaction.reply({
@@ -754,6 +775,7 @@ async function handleFieldSelected(interaction) {
     .setLabel("문의 내용")
     .setStyle(TextInputStyle.Paragraph)
     .setMaxLength(1000)
+    .setValue(TICKET_BODY_TEMPLATE)
     .setRequired(true);
 
   modal.addComponents(
@@ -885,6 +907,7 @@ async function handleTicketCreate(interaction) {
     body,
     priority,
     status: "pending",
+    claimedBy: null,
     closedBy: null,
     createdAt: new Date().toISOString(),
     closedAt: null,
@@ -914,9 +937,50 @@ async function handleTicketCreate(interaction) {
 }
 
 async function handleTicketClaim(interaction, ticketId) {
+  const data = storage.read();
+  const ticket = data.tickets[ticketId];
+
+  if (!ticket) {
+    await interaction.reply({
+      content: "티켓 정보를 찾을 수 없어요.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (ticket.guildId !== interaction.guildId) {
+    await interaction.reply({
+      content: "이 서버의 티켓이 아니에요.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (!canHandleTicket(interaction.member, data, ticket)) {
+    await interaction.reply({
+      content: "이 티켓을 담당할 권한이 없어요.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (ticket.claimedBy && ticket.claimedBy !== interaction.user.id) {
+    await interaction.reply({
+      content: `이미 <@${ticket.claimedBy}>님이 담당 중이에요.`,
+      ephemeral: true,
+    });
+    return;
+  }
+
+  storage.update((state) => {
+    const target = state.tickets[ticketId];
+    target.claimedBy = interaction.user.id;
+    target.status = "in_progress";
+  });
+
+  await refreshTicketMessage(interaction.guild, ticketId);
   await interaction.reply({
-    content: "담당자 배정 없이 운영진 전체가 답변할 수 있도록 변경됐어요.",
-    ephemeral: true,
+    content: `<@${interaction.user.id}>님이 이 문의를 담당합니다.`,
   });
 }
 
@@ -951,12 +1015,46 @@ async function handleTicketStatus(interaction, ticketId) {
 
   storage.update((state) => {
     state.tickets[ticketId].status = nextStatus;
+    if (nextStatus === "in_progress" && !state.tickets[ticketId].claimedBy) {
+      state.tickets[ticketId].claimedBy = interaction.user.id;
+    }
   });
 
   await refreshTicketMessage(interaction.guild, ticketId);
   await interaction.reply({
     content: `상태를 ${statusText(nextStatus)}(으)로 변경했어요.`,
   });
+}
+
+async function handleTicketStaffMessage(message) {
+  if (!message.guild || message.author.bot) return;
+
+  const data = storage.read();
+  const ticket = Object.values(data.tickets).find(
+    (candidate) =>
+      candidate.guildId === message.guild.id &&
+      candidate.channelId === message.channel.id &&
+      candidate.status !== "closed",
+  );
+
+  if (!ticket || ticket.userId === message.author.id || ticket.claimedBy) return;
+
+  const member =
+    message.member ||
+    (await message.guild.members.fetch(message.author.id).catch(() => null));
+  if (!canHandleTicket(member, data, ticket)) return;
+
+  storage.update((state) => {
+    const target = state.tickets[ticket.id];
+    if (!target || target.claimedBy || target.status === "closed") return;
+
+    target.claimedBy = message.author.id;
+    if (target.status === "pending") {
+      target.status = "in_progress";
+    }
+  });
+
+  await refreshTicketMessage(message.guild, ticket.id);
 }
 
 async function buildTranscript(channel) {
@@ -1020,6 +1118,11 @@ async function sendTicketLog(guild, ticket, transcript) {
       { name: "문의자", value: `<@${ticket.userId}>`, inline: true },
       { name: "제목", value: ticket.title.slice(0, 1024), inline: false },
       { name: "문의 내용", value: ticket.body.slice(0, 1024), inline: false },
+      {
+        name: "담당자",
+        value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : "미배정",
+        inline: true,
+      },
       {
         name: "닫은 사람",
         value: ticket.closedBy ? `<@${ticket.closedBy}>` : "알 수 없음",
@@ -1106,6 +1209,14 @@ async function handleTicketClose(interaction, ticketId) {
 
 client.once("clientReady", () => {
   console.log(`Logged in as ${client.user.tag}`);
+});
+
+client.on("messageCreate", async (message) => {
+  try {
+    await handleTicketStaffMessage(message);
+  } catch (error) {
+    console.error(error);
+  }
 });
 
 client.on("interactionCreate", async (interaction) => {
