@@ -60,7 +60,7 @@ const LANGUAGES = {
     titleLabel: "문의 제목",
     bodyLabel: "문의 내용",
     report: {
-      reporterDiscordId: "디스코드 ID",
+      reporterDiscordId: "본인 디스코드 ID",
       reportedDiscordId: "피신고자 디스코드 ID",
       situation: "상황 설명",
       disciplinaryAction: "징계 부여 여부 : (예시 : 원합니다. 원하지 않습니다.)",
@@ -101,7 +101,7 @@ const LANGUAGES = {
     titleLabel: "Inquiry Title",
     bodyLabel: "Inquiry Details",
     report: {
-      reporterDiscordId: "Discord ID",
+      reporterDiscordId: "Your Discord ID",
       reportedDiscordId: "Reported User Discord ID",
       situation: "Situation Description",
       disciplinaryAction: "Disciplinary Action Request (Yes / No)",
@@ -142,7 +142,7 @@ const LANGUAGES = {
     titleLabel: "お問い合わせタイトル",
     bodyLabel: "お問い合わせ内容",
     report: {
-      reporterDiscordId: "Discord ID",
+      reporterDiscordId: "ご自身のDiscord ID",
       reportedDiscordId: "通報対象者のDiscord ID",
       situation: "状況説明",
       disciplinaryAction: "処分を希望しますか（例：希望します。希望しません。）",
