@@ -1,0 +1,19 @@
+{
+  "name": "kfpl-help-center",
+  "version": "0.1.0",
+  "description": "KFPL Discord help center ticket bot",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "deploy:commands": "node src/deploy-commands.js",
+    "invite": "node src/print-invite.js"
+  },
+  "dependencies": {
+    "discord.js": "14.26.4",
+    "dotenv": "17.4.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
