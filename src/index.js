@@ -111,13 +111,14 @@ function isManager(member, config) {
   return Boolean(config.managerRoleId && member.roles.cache.has(config.managerRoleId));
 }
 
+function isStaff(member, config) {
+  return Boolean(member && config.staffRoleId && member.roles.cache.has(config.staffRoleId));
+}
+
 function canHandleTicket(member, data, ticket) {
   if (!member || !ticket) return false;
   const guildState = ensureGuild(data, ticket.guildId);
-  if (isManager(member, guildState.config)) return true;
-
-  const field = guildState.fields[ticket.fieldId];
-  return Boolean(field?.staffIds?.includes(member.id));
+  return isManager(member, guildState.config) || isStaff(member, guildState.config);
 }
 
 function fieldsAsChoices(data, guildId, focusedValue) {
@@ -146,11 +147,6 @@ function ticketEmbed(data, ticket) {
       { name: "상태", value: statusText(ticket.status), inline: true },
       { name: "문의자", value: `<@${ticket.userId}>`, inline: true },
       {
-        name: "담당자",
-        value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : "미배정",
-        inline: true,
-      },
-      {
         name: "우선순위",
         value: ticket.priority || "일반",
         inline: true,
@@ -175,12 +171,6 @@ function ticketEmbed(data, ticket) {
 }
 
 function ticketControls(ticket) {
-  const claimButton = new ButtonBuilder()
-    .setCustomId(`ticket:claim:${ticket.id}`)
-    .setLabel("담당하기")
-    .setStyle(ButtonStyle.Primary)
-    .setDisabled(Boolean(ticket.claimedBy) || ticket.status === "closed");
-
   const closeButton = new ButtonBuilder()
     .setCustomId(`ticket:close:${ticket.id}`)
     .setLabel("닫기")
@@ -219,7 +209,7 @@ function ticketControls(ticket) {
     );
 
   return [
-    new ActionRowBuilder().addComponents(claimButton, closeButton),
+    new ActionRowBuilder().addComponents(closeButton),
     new ActionRowBuilder().addComponents(statusMenu),
   ];
 }
@@ -243,47 +233,25 @@ async function refreshTicketMessage(guild, ticketId) {
   });
 }
 
-async function syncOpenTicketPermissions(guild, fieldId) {
+async function syncOpenTicketStaffRolePermissions(guild, previousStaffRoleId, nextStaffRoleId) {
   const data = storage.read();
-  const guildState = ensureGuild(data, guild.id);
-  const field = guildState.fields[fieldId];
-  if (!field) return;
-
   const openTickets = Object.values(data.tickets).filter(
-    (ticket) =>
-      ticket.guildId === guild.id &&
-      ticket.fieldId === fieldId &&
-      ticket.status !== "closed",
+    (ticket) => ticket.guildId === guild.id && ticket.status !== "closed",
   );
 
   for (const ticket of openTickets) {
     const channel = await guild.channels.fetch(ticket.channelId).catch(() => null);
     if (!channel || channel.type !== ChannelType.GuildText) continue;
 
-    for (const staffId of field.staffIds) {
+    if (previousStaffRoleId && previousStaffRoleId !== nextStaffRoleId) {
+      await channel.permissionOverwrites.delete(previousStaffRoleId).catch(() => null);
+    }
+
+    if (nextStaffRoleId) {
       await channel.permissionOverwrites
-        .edit(staffId, ticketStaffPermissions())
+        .edit(nextStaffRoleId, ticketStaffPermissions())
         .catch(() => null);
     }
-  }
-}
-
-async function removeStaffFromOpenTicketPermissions(guild, fieldId, staffId) {
-  const data = storage.read();
-  const openTickets = Object.values(data.tickets).filter(
-    (ticket) =>
-      ticket.guildId === guild.id &&
-      ticket.fieldId === fieldId &&
-      ticket.status !== "closed",
-  );
-
-  for (const ticket of openTickets) {
-    if (ticket.userId === staffId) continue;
-
-    const channel = await guild.channels.fetch(ticket.channelId).catch(() => null);
-    if (!channel || channel.type !== ChannelType.GuildText) continue;
-
-    await channel.permissionOverwrites.delete(staffId).catch(() => null);
   }
 }
 
@@ -401,6 +369,7 @@ async function handleTicketConfig(interaction) {
   const maxOpen = interaction.options.getInteger("max_open");
   const currentData = storage.read();
   const currentGuildState = ensureGuild(currentData, interaction.guildId);
+  const previousStaffRoleId = currentGuildState.config.staffRoleId;
 
   if (logChannel && logChannel.id === currentGuildState.config.panelChannelId) {
     await interaction.reply({
@@ -436,6 +405,14 @@ async function handleTicketConfig(interaction) {
   }
   if (changed.logChannel) lines.push(`로그 채널: <#${changed.logChannel.id}>`);
   if (changed.maxOpen) lines.push(`동시 열린 티켓 제한: ${changed.maxOpen}`);
+
+  if (changed.staffRole) {
+    await syncOpenTicketStaffRolePermissions(
+      interaction.guild,
+      previousStaffRoleId,
+      changed.staffRole.id,
+    );
+  }
 
   const latestData = storage.read();
   const latestGuildState = ensureGuild(latestData, interaction.guildId);
@@ -544,13 +521,12 @@ async function handleFieldCreate(interaction) {
     targetGuild.fields[fieldId] = {
       id: fieldId,
       name,
-      staffIds: [],
       createdAt: new Date().toISOString(),
     };
   });
 
   await interaction.reply({
-    content: `문의 분야 **${name}**을 만들었어요. 이제 \`/field-staff-add\`로 담당자를 배정하면 돼요.`,
+    content: `문의 분야 **${name}**을 만들었어요.`,
     ephemeral: true,
   });
 }
@@ -627,7 +603,7 @@ async function handleFieldRename(interaction) {
   }
 
   await interaction.reply({
-    content: `문의 분야 이름을 **${result.previousName}**에서 **${result.field.name}**(으)로 변경했어요. 담당자와 기존 티켓 연결은 유지됩니다.`,
+    content: `문의 분야 이름을 **${result.previousName}**에서 **${result.field.name}**(으)로 변경했어요. 기존 티켓 연결은 유지됩니다.`,
     ephemeral: true,
   });
 }
@@ -651,141 +627,11 @@ async function handleFieldList(interaction) {
         ticket.fieldId === field.id &&
         ticket.status !== "closed",
     ).length;
-    return `• **${field.name}** · 담당자 ${field.staffIds.length}명 · 열린 티켓 ${openCount}개`;
+    return `• **${field.name}** · 열린 티켓 ${openCount}개`;
   });
 
   await interaction.reply({
     content: lines.join("\n"),
-    ephemeral: true,
-  });
-}
-
-async function handleFieldStaffAdd(interaction) {
-  const context = await ensureConfigured(interaction);
-  if (!context) return;
-  const { guildState } = context;
-
-  const fieldInput = interaction.options.getString("field", true);
-  const user = interaction.options.getUser("user", true);
-  const member = await interaction.guild.members.fetch(user.id).catch(() => null);
-  const field = resolveField(guildState, fieldInput);
-
-  if (!field) {
-    await interaction.reply({
-      content: "해당 문의 분야를 찾을 수 없어요.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  if (!member?.roles.cache.has(guildState.config.staffRoleId)) {
-    await interaction.reply({
-      content: `<@${user.id}>님은 운영진 역할 <@&${guildState.config.staffRoleId}>을 가지고 있지 않아서 담당자로 등록할 수 없어요.`,
-      ephemeral: true,
-    });
-    return;
-  }
-
-  const added = storage.update((state) => {
-    const targetGuild = ensureGuild(state, interaction.guildId);
-    const target = targetGuild.fields[field.id];
-    if (!target.staffIds.includes(user.id)) {
-      target.staffIds.push(user.id);
-      return true;
-    }
-    return false;
-  });
-
-  await syncOpenTicketPermissions(interaction.guild, field.id);
-
-  await interaction.reply({
-    content: added
-      ? `<@${user.id}>님을 **${field.name}** 담당자로 추가했어요.`
-      : `<@${user.id}>님은 이미 **${field.name}** 담당자예요.`,
-    ephemeral: true,
-  });
-}
-
-async function handleFieldStaffRemove(interaction) {
-  const fieldInput = interaction.options.getString("field", true);
-  const user = interaction.options.getUser("user", true);
-
-  const result = storage.update((data) => {
-    const guildState = ensureGuild(data, interaction.guildId);
-    const field = resolveField(guildState, fieldInput);
-    if (!field) return { ok: false };
-    const fieldId = field.id;
-
-    const before = field.staffIds.length;
-    field.staffIds = field.staffIds.filter((staffId) => staffId !== user.id);
-    const unclaimedTicketIds = [];
-
-    for (const ticket of Object.values(data.tickets)) {
-      if (
-        ticket.guildId === interaction.guildId &&
-        ticket.fieldId === fieldId &&
-        ticket.status !== "closed" &&
-        ticket.claimedBy === user.id
-      ) {
-        ticket.claimedBy = null;
-        ticket.status = "pending";
-        unclaimedTicketIds.push(ticket.id);
-      }
-    }
-
-    return {
-      ok: true,
-      removed: before !== field.staffIds.length,
-      unclaimedTicketIds,
-      field,
-    };
-  });
-
-  if (!result.ok) {
-    await interaction.reply({
-      content: "해당 문의 분야를 찾을 수 없어요.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  if (result.removed) {
-    await removeStaffFromOpenTicketPermissions(
-      interaction.guild,
-      result.field.id,
-      user.id,
-    );
-    for (const ticketId of result.unclaimedTicketIds) {
-      await refreshTicketMessage(interaction.guild, ticketId);
-    }
-  }
-
-  await interaction.reply({
-    content: result.removed
-      ? `<@${user.id}>님을 **${result.field.name}** 담당자에서 제거했어요.${result.unclaimedTicketIds.length ? ` 열린 티켓 ${result.unclaimedTicketIds.length}개는 미배정으로 돌렸어요.` : ""}`
-      : `<@${user.id}>님은 **${result.field.name}** 담당자가 아니에요.`,
-    ephemeral: true,
-  });
-}
-
-async function handleFieldStaffList(interaction) {
-  const fieldInput = interaction.options.getString("field", true);
-  const data = storage.read();
-  const guildState = ensureGuild(data, interaction.guildId);
-  const field = resolveField(guildState, fieldInput);
-
-  if (!field) {
-    await interaction.reply({
-      content: "해당 문의 분야를 찾을 수 없어요.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  await interaction.reply({
-    content: field.staffIds.length
-      ? `**${field.name}** 담당자\n${field.staffIds.map((id) => `• <@${id}>`).join("\n")}`
-      : `**${field.name}** 분야에는 아직 담당자가 없어요.`,
     ephemeral: true,
   });
 }
@@ -823,8 +669,7 @@ async function handleTicketList(interaction) {
 
   const lines = tickets.map((ticket) => {
     const field = guildState.fields[ticket.fieldId];
-    const assignee = ticket.claimedBy ? `<@${ticket.claimedBy}>` : "미배정";
-    return `• <#${ticket.channelId}> · ${field?.name || ticket.fieldId} · ${statusText(ticket.status)} · ${assignee}`;
+    return `• <#${ticket.channelId}> · ${field?.name || ticket.fieldId} · ${statusText(ticket.status)}`;
   });
 
   await interaction.reply({
@@ -869,7 +714,6 @@ async function handlePanelOpen(interaction) {
       fields.slice(0, 25).map((field) => ({
         label: field.name,
         value: field.id,
-        description: `담당자 ${field.staffIds.length}명`,
       })),
     );
 
@@ -991,9 +835,9 @@ async function handleTicketCreate(interaction) {
     },
   ];
 
-  for (const staffId of field.staffIds) {
+  if (guildState.config.staffRoleId) {
     overwrites.push({
-      id: staffId,
+      id: guildState.config.staffRoleId,
       allow: [
         PermissionFlagsBits.ViewChannel,
         PermissionFlagsBits.SendMessages,
@@ -1004,7 +848,10 @@ async function handleTicketCreate(interaction) {
     });
   }
 
-  if (guildState.config.managerRoleId) {
+  if (
+    guildState.config.managerRoleId &&
+    guildState.config.managerRoleId !== guildState.config.staffRoleId
+  ) {
     overwrites.push({
       id: guildState.config.managerRoleId,
       allow: [
@@ -1038,16 +885,14 @@ async function handleTicketCreate(interaction) {
     body,
     priority,
     status: "pending",
-    claimedBy: null,
     closedBy: null,
     createdAt: new Date().toISOString(),
     closedAt: null,
   };
 
-  const mentions = field.staffIds.map((id) => `<@${id}>`).join(" ");
   const intro = [
     `<@${interaction.user.id}>님의 문의가 접수됐어요.`,
-    mentions ? `담당자: ${mentions}` : "아직 이 분야 담당자가 배정되지 않았어요.",
+    `운영진: <@&${guildState.config.staffRoleId}>`,
     "관련 이미지나 추가 자료가 있다면 이 채널에 이어서 올려주세요.",
   ].join("\n");
 
@@ -1069,50 +914,9 @@ async function handleTicketCreate(interaction) {
 }
 
 async function handleTicketClaim(interaction, ticketId) {
-  const data = storage.read();
-  const ticket = data.tickets[ticketId];
-
-  if (!ticket) {
-    await interaction.reply({
-      content: "티켓 정보를 찾을 수 없어요.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  if (ticket.guildId !== interaction.guildId) {
-    await interaction.reply({
-      content: "이 서버의 티켓이 아니에요.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  if (!canHandleTicket(interaction.member, data, ticket)) {
-    await interaction.reply({
-      content: "이 티켓을 담당할 권한이 없어요.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  if (ticket.claimedBy && ticket.claimedBy !== interaction.user.id) {
-    await interaction.reply({
-      content: `이미 <@${ticket.claimedBy}>님이 담당 중이에요.`,
-      ephemeral: true,
-    });
-    return;
-  }
-
-  storage.update((state) => {
-    const target = state.tickets[ticketId];
-    target.claimedBy = interaction.user.id;
-    target.status = "in_progress";
-  });
-
-  await refreshTicketMessage(interaction.guild, ticketId);
   await interaction.reply({
-    content: `<@${interaction.user.id}>님이 이 문의를 담당합니다.`,
+    content: "담당자 배정 없이 운영진 전체가 답변할 수 있도록 변경됐어요.",
+    ephemeral: true,
   });
 }
 
@@ -1147,9 +951,6 @@ async function handleTicketStatus(interaction, ticketId) {
 
   storage.update((state) => {
     state.tickets[ticketId].status = nextStatus;
-    if (nextStatus === "in_progress" && !state.tickets[ticketId].claimedBy) {
-      state.tickets[ticketId].claimedBy = interaction.user.id;
-    }
   });
 
   await refreshTicketMessage(interaction.guild, ticketId);
@@ -1219,11 +1020,6 @@ async function sendTicketLog(guild, ticket, transcript) {
       { name: "문의자", value: `<@${ticket.userId}>`, inline: true },
       { name: "제목", value: ticket.title.slice(0, 1024), inline: false },
       { name: "문의 내용", value: ticket.body.slice(0, 1024), inline: false },
-      {
-        name: "담당자",
-        value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : "미배정",
-        inline: true,
-      },
       {
         name: "닫은 사람",
         value: ticket.closedBy ? `<@${ticket.closedBy}>` : "알 수 없음",
@@ -1327,12 +1123,12 @@ client.on("interactionCreate", async (interaction) => {
       if (commandName === "field-delete") await handleFieldDelete(interaction);
       if (commandName === "field-rename") await handleFieldRename(interaction);
       if (commandName === "field-list") await handleFieldList(interaction);
-      if (commandName === "field-staff-add") await handleFieldStaffAdd(interaction);
-      if (commandName === "field-staff-remove") {
-        await handleFieldStaffRemove(interaction);
-      }
-      if (commandName === "field-staff-list") {
-        await handleFieldStaffList(interaction);
+      if (commandName.startsWith("field-staff-")) {
+        await interaction.reply({
+          content:
+            "분야별 담당자 배정 기능은 제거됐어요. 이제 운영진 역할 전체가 모든 문의 티켓을 처리합니다.",
+          ephemeral: true,
+        });
       }
       if (commandName === "ticket-list") await handleTicketList(interaction);
       return;

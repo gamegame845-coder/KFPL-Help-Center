@@ -12,7 +12,7 @@ const commands = [
     .addRoleOption((option) =>
       option
         .setName("staff_role")
-        .setDescription("분야 담당자로 등록될 수 있는 운영진 역할")
+        .setDescription("모든 문의 티켓을 처리할 운영진 역할")
         .setRequired(false),
     )
     .addRoleOption((option) =>
@@ -115,56 +115,8 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("field-list")
-    .setDescription("문의 분야와 담당자 수를 확인합니다.")
+    .setDescription("문의 분야와 열린 티켓 수를 확인합니다.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
-
-  new SlashCommandBuilder()
-    .setName("field-staff-add")
-    .setDescription("분야 담당자를 추가합니다.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addStringOption((option) =>
-      option
-        .setName("field")
-        .setDescription("담당자를 추가할 분야")
-        .setAutocomplete(true)
-        .setRequired(true),
-    )
-    .addUserOption((option) =>
-      option
-        .setName("user")
-        .setDescription("추가할 운영진")
-        .setRequired(true),
-    ),
-
-  new SlashCommandBuilder()
-    .setName("field-staff-remove")
-    .setDescription("분야 담당자를 제거합니다.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addStringOption((option) =>
-      option
-        .setName("field")
-        .setDescription("담당자를 제거할 분야")
-        .setAutocomplete(true)
-        .setRequired(true),
-    )
-    .addUserOption((option) =>
-      option
-        .setName("user")
-        .setDescription("제거할 운영진")
-        .setRequired(true),
-    ),
-
-  new SlashCommandBuilder()
-    .setName("field-staff-list")
-    .setDescription("분야별 담당자 목록을 확인합니다.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addStringOption((option) =>
-      option
-        .setName("field")
-        .setDescription("담당자를 확인할 분야")
-        .setAutocomplete(true)
-        .setRequired(true),
-    ),
 
   new SlashCommandBuilder()
     .setName("ticket-list")
